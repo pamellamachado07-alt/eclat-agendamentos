@@ -858,12 +858,9 @@ class AppStorage {
 
   isDirectLink() {
     const urlParams = new URLSearchParams(window.location.search);
-    // Se a URL pede explicitamente o modo de apresentação para profissionais da beleza:
-    if (urlParams.get('pro') || urlParams.get('cadastro') || urlParams.get('parceiras') || urlParams.get('profissionais')) {
-      return false;
-    }
-    // Por padrão, qualquer pessoa que entra no site acessa os agendamentos diretamente sem precisar de conta!
-    return true;
+    // Só abre direto na agenda de uma empresa quando a URL contém o link exclusivo gerado pela profissional (?empresa=slug ou ?c=slug)
+    const empresaParam = urlParams.get('empresa') || urlParams.get('c');
+    return Boolean(empresaParam && this.isDirectCompanyLink);
   }
 
   getUrlModule() {

@@ -107,39 +107,49 @@ class ClientApp {
     const loginBtn = document.getElementById('btn-header-login');
 
     if (isDirect && activeCompany) {
-      if (brandTitle) brandTitle.textContent = activeCompany.name || 'Éclat Nail Design';
+      if (brandTitle) brandTitle.textContent = activeCompany.name || 'Agendamento Online';
       if (brandTagline) brandTagline.textContent = activeCompany.tagline || (activeCompany.ownerName ? `Por ${activeCompany.ownerName}` : 'Agendamento Online Exclusivo');
       if (registerBtn) {
-        registerBtn.style.display = 'inline-flex';
-        registerBtn.innerHTML = '💼 <span>Para Profissionais</span>';
-        registerBtn.title = 'Conheça o sistema para profissionais da beleza';
-        registerBtn.onclick = () => this.togglePlatformMode(true);
+        registerBtn.style.display = 'none';
       }
       if (loginBtn) {
-        loginBtn.title = 'Acesso da Administradora / Profissional';
+        loginBtn.title = 'Acesso da Profissional';
         loginBtn.innerHTML = '🔑 <span>Entrar</span>';
+      }
+
+      const companyLogo = activeCompany.logoUrl || settings.logoUrl;
+      if (companyLogo) {
+        if (logoImg) {
+          logoImg.src = companyLogo;
+          logoImg.style.display = 'block';
+        }
+        if (logoPlaceholder) logoPlaceholder.style.display = 'none';
+      } else {
+        if (logoImg) logoImg.style.display = 'none';
+        if (logoPlaceholder) {
+          logoPlaceholder.style.display = 'flex';
+          logoPlaceholder.textContent = (activeCompany.name || 'É').substring(0, 1).toUpperCase();
+        }
       }
     } else {
       if (brandTitle) brandTitle.textContent = 'Éclat • Plataforma de Agendamentos';
       if (brandTagline) brandTagline.textContent = 'Software de Gestão & Agendamento para Profissionais da Beleza';
       if (registerBtn) {
         registerBtn.style.display = 'inline-flex';
-        registerBtn.innerHTML = '🌸 <span>Agendar Horário</span>';
-        registerBtn.onclick = () => this.togglePlatformMode(false);
+        registerBtn.innerHTML = '✨ <span>Cadastrar Empresa</span>';
+        registerBtn.title = 'Cadastre sua empresa e gere seu link exclusivo de agendamento';
+        registerBtn.onclick = () => {
+          const regSection = document.getElementById('platform-register-section');
+          if (regSection) {
+            regSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }
+        };
       }
       if (loginBtn) {
         loginBtn.title = 'Entrar no Painel';
         loginBtn.innerHTML = '🔑 <span>Entrar</span>';
       }
-    }
 
-    if (settings.logoUrl) {
-      if (logoImg) {
-        logoImg.src = settings.logoUrl;
-        logoImg.style.display = 'block';
-      }
-      if (logoPlaceholder) logoPlaceholder.style.display = 'none';
-    } else {
       if (logoImg) logoImg.style.display = 'none';
       if (logoPlaceholder) {
         logoPlaceholder.style.display = 'flex';
