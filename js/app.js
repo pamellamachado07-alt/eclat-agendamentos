@@ -39,6 +39,9 @@ class ClientApp {
       });
     }
 
+    // Sincronizar empresas e dados da nuvem (Supabase) para que links exclusivos (?empresa=...) abram em qualquer celular
+    this.syncCloudOnLoad();
+
     // Abrir modal de cadastro de empresa automaticamente se link for de cadastro
     const urlParams = new URLSearchParams(window.location.search);
     if (urlParams.get('cadastro') || urlParams.get('cadastrar') || urlParams.get('nova_empresa')) {
@@ -47,6 +50,28 @@ class ClientApp {
           window.adminPanel.openRegisterCompanyModal();
         }
       }, 300);
+    }
+  }
+
+  async syncCloudOnLoad() {
+    if (!this.storage || typeof this.storage.syncFromCloud !== 'function') return;
+    const urlParams = new URLSearchParams(window.location.search);
+    const empresaParam = urlParams.get('empresa') || urlParams.get('c') || null;
+
+    const result = await this.storage.syncFromCloud(empresaParam);
+    if (result && result.ok) {
+      this.renderHeader();
+      this.renderNoticesAndPromos();
+      this.renderHomeCompanies();
+
+      // Se o painel admin estiver aberto, atualiza a aba ativa com os dados novos da nuvem
+      if (window.adminPanel && window.adminPanel.isAuthenticated) {
+        if (window.adminPanel.currentTab === 'master-companies' && typeof window.adminPanel.renderMasterCompaniesTab === 'function') {
+          window.adminPanel.renderMasterCompaniesTab();
+        } else if (typeof window.adminPanel.renderDashboard === 'function') {
+          window.adminPanel.renderDashboard();
+        }
+      }
     }
   }
 

@@ -91,7 +91,7 @@ class AdminPanel {
     if (modal) modal.classList.remove('active');
   }
 
-  attemptLogin() {
+  async attemptLogin() {
     const usernameInput = document.getElementById('login-username-input');
     const passwordInput = document.getElementById('admin-pin-input');
 
@@ -151,17 +151,25 @@ class AdminPanel {
       return;
     }
 
-    // 2. Verificação de Login de Empresas Parceiras
-    const companies = this.storage.getCompanies();
-    const matchedCompany = companies.find(c => {
-      const matchSlug = c.slug && c.slug.toLowerCase() === username;
-      const matchId = c.id && c.id.toLowerCase() === username;
-      const matchEmail = c.email && c.email.toLowerCase() === username;
-      const matchOwner = c.ownerName && c.ownerName.toLowerCase() === username;
-      const matchName = c.name && c.name.toLowerCase() === username;
-      const matchPhone = cleanUserPhone && cleanUserPhone.length >= 8 && c.phone && c.phone.replace(/\D/g, '').endsWith(cleanUserPhone);
-      return matchSlug || matchId || matchEmail || matchOwner || matchName || matchPhone;
-    });
+    // 2. Verificação de Login de Empresas Parceiras (busca também na nuvem Supabase)
+    const findPartner = () => {
+      const companies = this.storage.getCompanies();
+      return companies.find(c => {
+        const matchSlug = c.slug && c.slug.toLowerCase() === username;
+        const matchId = c.id && c.id.toLowerCase() === username;
+        const matchEmail = c.email && c.email.toLowerCase() === username;
+        const matchOwner = c.ownerName && c.ownerName.toLowerCase() === username;
+        const matchName = c.name && c.name.toLowerCase() === username;
+        const matchPhone = cleanUserPhone && cleanUserPhone.length >= 8 && c.phone && c.phone.replace(/\D/g, '').endsWith(cleanUserPhone);
+        return matchSlug || matchId || matchEmail || matchOwner || matchName || matchPhone;
+      });
+    };
+
+    let matchedCompany = findPartner();
+    if (!matchedCompany && typeof this.storage.syncFromCloud === 'function') {
+      await this.storage.syncFromCloud();
+      matchedCompany = findPartner();
+    }
 
     if (matchedCompany && (password === (matchedCompany.adminPin || '1234') || (password === '211312' && isMasterUser))) {
       this.isAuthenticated = true;
@@ -235,6 +243,16 @@ class AdminPanel {
     try { savedTab = localStorage.getItem('eclat_last_admin_tab'); } catch (e) {}
     const resolvedTab = targetTab || savedTab || (this.authRole === 'SUPER_ADMIN' ? 'master-companies' : 'dashboard');
     this.switchTab(resolvedTab);
+
+    // Atualiza dados mais recentes da nuvem (Supabase) em segundo plano
+    if (typeof this.storage.syncFromCloud === 'function') {
+      this.storage.syncFromCloud().then((res) => {
+        if (res && res.ok && this.isAuthenticated) {
+          this.updateAdminSidebarProfile();
+          this.switchTab(this.currentTab || resolvedTab);
+        }
+      }).catch(() => {});
+    }
   }
 
   updateAdminSidebarProfile() {

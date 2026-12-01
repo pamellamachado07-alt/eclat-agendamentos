@@ -11,6 +11,13 @@ const STORAGE_KEYS = {
   ACTIVE_COMPANY_ID: 'eclat_active_company_id_v8'
 };
 
+// Configuração do Banco de Dados na Nuvem (Supabase — Plano Gratuito)
+const SUPABASE_CONFIG = {
+  url: 'https://wkstcguwscgapnvrhbmr.supabase.co',
+  anonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Indrc3RjZ3V3c2NnYXBudnJoYm1yIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYxMTYzMjcsImV4cCI6MjExMTY5MjMyN30.xP0hTAETJZwcI8oXCmvitvIUPg3VNeVSAg05TbLE_cc',
+  table: 'eclat_companies'
+};
+
 // Configurações da Plataforma e Super Admin
 const DEFAULT_PLATFORM_SETTINGS = {
   superAdminPin: '211312', // Senha oficial da Pamela Machado
@@ -639,7 +646,11 @@ const DEFAULT_COMPANIES = [
 
 class AppStorage {
   constructor() {
+    this._suppressCloudPush = true;
+    this.cloudReady = false;
+    this.cloudSyncing = false;
     this.init();
+    this._suppressCloudPush = false;
   }
 
   init() {
@@ -968,13 +979,152 @@ class AppStorage {
     }
   }
 
-  save(key, data) {
+  save(key, data, options = {}) {
     try {
       localStorage.setItem(key, JSON.stringify(data));
+
+      if (key === STORAGE_KEYS.COMPANIES && !this._suppressCloudPush && Array.isArray(data)) {
+        if (options.deletedCompanyId) {
+          this.deleteCompanyFromCloud(options.deletedCompanyId).catch(() => {});
+        } else {
+          const targetId = options.companyId || this.getActiveCompanyId();
+          const targetComp = data.find(c => c.id === targetId);
+          if (targetComp) {
+            this.upsertCompanyToCloud(targetComp).catch(() => {});
+          }
+        }
+      }
       return true;
     } catch (e) {
       console.error(`Erro ao salvar chave ${key}:`, e);
       return false;
+    }
+  }
+
+  // --- SINCRONIZAÇÃO NA NUVEM (SUPABASE) ---
+  _supabaseHeaders(extra = {}) {
+    return {
+      'apikey': SUPABASE_CONFIG.anonKey,
+      'Authorization': `Bearer ${SUPABASE_CONFIG.anonKey}`,
+      'Content-Type': 'application/json',
+      ...extra
+    };
+  }
+
+  async upsertCompanyToCloud(company) {
+    if (!company || !company.id || !SUPABASE_CONFIG.url || !SUPABASE_CONFIG.anonKey) return false;
+    try {
+      const res = await fetch(`${SUPABASE_CONFIG.url}/rest/v1/${SUPABASE_CONFIG.table}?on_conflict=id`, {
+        method: 'POST',
+        headers: this._supabaseHeaders({ 'Prefer': 'resolution=merge-duplicates,return=minimal' }),
+        body: JSON.stringify({
+          id: company.id,
+          slug: company.slug || company.id,
+          data: company,
+          updated_at: new Date().toISOString()
+        })
+      });
+      if (!res.ok) {
+        console.warn('Supabase upsert aviso:', res.status, await res.text());
+        return false;
+      }
+      return true;
+    } catch (err) {
+      console.warn('Falha ao salvar empresa na nuvem (continuando local):', err);
+      return false;
+    }
+  }
+
+  async deleteCompanyFromCloud(companyId) {
+    if (!companyId || !SUPABASE_CONFIG.url || !SUPABASE_CONFIG.anonKey) return false;
+    try {
+      const res = await fetch(`${SUPABASE_CONFIG.url}/rest/v1/${SUPABASE_CONFIG.table}?id=eq.${encodeURIComponent(companyId)}`, {
+        method: 'DELETE',
+        headers: this._supabaseHeaders()
+      });
+      return res.ok;
+    } catch (err) {
+      console.warn('Falha ao excluir empresa na nuvem:', err);
+      return false;
+    }
+  }
+
+  async syncFromCloud(targetSlug = null) {
+    if (!SUPABASE_CONFIG.url || !SUPABASE_CONFIG.anonKey) return { ok: false, count: 0 };
+    this.cloudSyncing = true;
+    try {
+      const urlParams = new URLSearchParams(window.location.search);
+      const slugToFind = targetSlug || urlParams.get('empresa') || urlParams.get('c') || null;
+
+      let endpoint = `${SUPABASE_CONFIG.url}/rest/v1/${SUPABASE_CONFIG.table}?select=*&order=updated_at.desc`;
+      if (slugToFind && targetSlug) {
+        const enc = encodeURIComponent(slugToFind);
+        endpoint = `${SUPABASE_CONFIG.url}/rest/v1/${SUPABASE_CONFIG.table}?or=(slug.eq.${enc},id.eq.${enc})&select=*`;
+      }
+
+      const res = await fetch(endpoint, {
+        method: 'GET',
+        headers: this._supabaseHeaders()
+      });
+
+      if (!res.ok) {
+        console.warn('Supabase sync aviso:', res.status);
+        this.cloudSyncing = false;
+        return { ok: false, status: res.status, count: 0 };
+      }
+
+      const rows = await res.json();
+      const cloudCompanies = (Array.isArray(rows) ? rows : [])
+        .map(r => r && r.data ? r.data : null)
+        .filter(c => c && c.id && c.id !== 'emp-bella' && c.slug !== 'bella');
+
+      if (cloudCompanies.length > 0) {
+        const localCompanies = this.getCompanies();
+        const mergedMap = new Map();
+
+        // Se buscamos todas as empresas, a nuvem é a fonte oficial
+        if (!targetSlug) {
+          cloudCompanies.forEach(c => mergedMap.set(c.id, c));
+          // Mantém emp-eclat caso ainda não exista na nuvem
+          const localEclat = localCompanies.find(c => c.id === 'emp-eclat' || c.slug === 'eclat');
+          if (localEclat && !mergedMap.has(localEclat.id)) {
+            mergedMap.set(localEclat.id, localEclat);
+          }
+        } else {
+          // Busca pontual por slug: mescla mantendo as locais e atualizando a encontrada
+          localCompanies.forEach(c => mergedMap.set(c.id, c));
+          cloudCompanies.forEach(c => mergedMap.set(c.id, c));
+        }
+
+        const mergedList = Array.from(mergedMap.values());
+        this._suppressCloudPush = true;
+        this.save(STORAGE_KEYS.COMPANIES, mergedList);
+        this._suppressCloudPush = false;
+      } else if (!targetSlug) {
+        // Primeira inicialização do banco vazio: envia a empresa base Éclat
+        const localEclat = this.getCompanyById('emp-eclat');
+        if (localEclat) {
+          this.upsertCompanyToCloud(localEclat).catch(() => {});
+        }
+      }
+
+      // Revalida o link exclusivo da empresa na URL (?empresa=slug)
+      let foundCompany = null;
+      if (slugToFind) {
+        foundCompany = this.getCompanyBySlug(slugToFind) || this.getCompanyById(slugToFind);
+        if (foundCompany) {
+          this.setActiveCompanyId(foundCompany.id);
+          this.isDirectCompanyLink = true;
+        }
+      }
+
+      this.cloudReady = true;
+      this.cloudSyncing = false;
+      return { ok: true, count: cloudCompanies.length, foundCompany };
+    } catch (err) {
+      console.warn('Erro ao sincronizar com Supabase (usando cache local):', err);
+      this.cloudSyncing = false;
+      return { ok: false, count: 0 };
     }
   }
 
@@ -1145,7 +1295,7 @@ class AppStorage {
     };
 
     companies.push(newCompany);
-    this.save(STORAGE_KEYS.COMPANIES, companies);
+    this.save(STORAGE_KEYS.COMPANIES, companies, { companyId: newCompany.id });
     return newCompany;
   }
 
@@ -1158,7 +1308,7 @@ class AppStorage {
       if (planUpdates.dueDate !== undefined) c.dueDate = planUpdates.dueDate;
       if (planUpdates.paymentStatus !== undefined) c.paymentStatus = planUpdates.paymentStatus;
       if (planUpdates.active !== undefined) c.active = planUpdates.active;
-      this.save(STORAGE_KEYS.COMPANIES, companies);
+      this.save(STORAGE_KEYS.COMPANIES, companies, { companyId: id });
       return c;
     }
     return null;
@@ -1169,7 +1319,7 @@ class AppStorage {
     const idx = companies.findIndex(c => c.id === id);
     if (idx !== -1) {
       companies[idx] = { ...companies[idx], ...updates };
-      this.save(STORAGE_KEYS.COMPANIES, companies);
+      this.save(STORAGE_KEYS.COMPANIES, companies, { companyId: id });
       return companies[idx];
     }
     return null;
@@ -1180,7 +1330,7 @@ class AppStorage {
     const c = companies.find(x => x.id === id);
     if (c) {
       c.active = !c.active;
-      this.save(STORAGE_KEYS.COMPANIES, companies);
+      this.save(STORAGE_KEYS.COMPANIES, companies, { companyId: id });
     }
     return c;
   }
@@ -1191,7 +1341,7 @@ class AppStorage {
       throw new Error('Não é possível excluir a única empresa cadastrada.');
     }
     companies = companies.filter(c => c.id !== id);
-    this.save(STORAGE_KEYS.COMPANIES, companies);
+    this.save(STORAGE_KEYS.COMPANIES, companies, { deletedCompanyId: id });
     if (this.getActiveCompanyId() === id) {
       this.setActiveCompanyId(companies[0].id);
     }
