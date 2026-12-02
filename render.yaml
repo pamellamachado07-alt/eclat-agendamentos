@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: eclat-robo-whatsapp
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: node server.js
+    healthCheckPath: /api/health
+    autoDeploy: true

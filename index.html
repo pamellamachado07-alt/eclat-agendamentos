@@ -723,6 +723,44 @@
               </div>
             </div>
 
+            <!-- Robô Oficial do Éclat (WhatsApp Automático 24h) -->
+            <div class="admin-card mb-4" style="background: #F0FDF4; border: 2px solid #86EFAC; border-radius: 12px;">
+              <div class="flex-between align-center mb-2 flex-wrap" style="gap: 0.5rem;">
+                <div>
+                  <h3 class="panel-title" style="color: #166534; margin: 0;">🤖 Robô Oficial do Éclat (WhatsApp Automático)</h3>
+                  <p class="text-xs text-muted" style="margin: 0.25rem 0 0 0;">
+                    Conecte <strong>1 único WhatsApp oficial do Éclat</strong>. As profissionais não precisam ler QR Code nem arriscar o celular delas — basta cadastrarem o número!
+                  </p>
+                </div>
+                <span id="master-wa-bot-badge" class="badge badge-warning">Aguardando Servidor</span>
+              </div>
+
+              <div class="form-group mt-3 mb-2">
+                <label class="form-label" for="master-bot-api-url" style="color: #166534;">Endereço do Servidor do Robô (Render):</label>
+                <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+                  <input type="url" id="master-bot-api-url" class="form-control" style="flex: 1; min-width: 240px; background: #FFFFFF;" placeholder="Ex: https://eclat-robo-whatsapp.onrender.com">
+                  <button type="button" class="btn btn-sm btn-gold" onclick="window.adminPanel.saveBotApiUrl()">
+                    💾 Salvar & Conectar
+                  </button>
+                </div>
+              </div>
+
+              <div id="master-wa-bot-qr-box" style="display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 1rem; background: #FFFFFF; border-radius: 10px; border: 1px dashed #4ADE80; margin-top: 0.75rem;">
+                <img id="master-wa-bot-qr-img" src="" alt="QR Code WhatsApp Oficial" style="width: 210px; height: 210px; display: none; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.1);">
+                <div id="master-wa-bot-qr-loading" class="text-xs text-muted" style="padding: 1rem 0; text-align: center;">
+                  Cole o link do servidor Render acima e clique em "Salvar & Conectar" para gerar o QR Code.
+                </div>
+                <div id="master-wa-bot-connected" style="display: none; text-align: center; padding: 0.75rem 0;">
+                  <span style="font-size: 2rem;">🎉</span>
+                  <h4 style="color: #15803D; font-weight: 700; margin: 0.25rem 0;">Robô Oficial Conectado e Ativo!</h4>
+                  <p class="text-xs text-muted" id="master-wa-bot-phone-text">Disparando confirmações e lembretes automaticamente.</p>
+                </div>
+                <button type="button" class="btn btn-xs btn-gold-outline mt-2" onclick="window.adminPanel.checkWhatsAppBotStatus()">
+                  🔄 Atualizar Status do Robô
+                </button>
+              </div>
+            </div>
+
             <!-- Configuração do PIN Master da Administradora Geral -->
             <div class="admin-card">
               <h3 class="panel-title mb-2">Segurança do Acesso Geral (Super Admin)</h3>

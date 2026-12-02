@@ -1,0 +1,15 @@
+{
+  "name": "eclat-agendamentos",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Éclat • Plataforma de Agendamentos Online para Profissionais da Beleza",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "@whiskeysockets/baileys": "^7.0.0-rc14",
+    "pino": "^10.4.0",
+    "qrcode": "^1.5.4"
+  }
+}
