@@ -1140,6 +1140,21 @@ class AppStorage {
     return merged;
   }
 
+  getBotApiUrl() {
+    const eclat = this.getCompanyById('emp-eclat') || this.getCompanies().find(c => c.slug === 'eclat');
+    const url = (eclat && eclat.botApiUrl) ? String(eclat.botApiUrl).trim() : '';
+    return url.replace(/\/+$/, '');
+  }
+
+  setBotApiUrl(url) {
+    const cleaned = String(url || '').trim().replace(/\/+$/, '');
+    const eclat = this.getCompanyById('emp-eclat') || this.getCompanies().find(c => c.slug === 'eclat');
+    if (eclat) {
+      this.updateCompany(eclat.id, { botApiUrl: cleaned });
+    }
+    return cleaned;
+  }
+
   verifySuperAdminPin(pin) {
     if (!pin) return false;
     const testPin = String(pin).trim();

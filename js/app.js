@@ -933,6 +933,40 @@ class ClientApp {
       const settings = this.storage.getSettings();
       const whatsappUrl = this.notifications.generateWhatsAppLink(created, settings);
 
+      // Disparo 100% automático pelo Robô Oficial do Éclat (para a cliente e para a profissional)
+      const botBase = (typeof this.storage.getBotApiUrl === 'function') ? this.storage.getBotApiUrl() : '';
+      if (botBase) {
+        const dateFormatted = this.notifications.formatDate(created.date);
+        const clientMsg =
+          `✨ *${(settings.appName || 'Éclat').toUpperCase()}* ✨\n\n` +
+          `Olá, *${created.clientName}*! Seu agendamento foi recebido com carinho 💖\n\n` +
+          `💅 *Serviço:* ${created.serviceName}\n` +
+          `📅 *Data:* ${dateFormatted}\n` +
+          `⏰ *Horário:* ${created.time}\n\n` +
+          `Qualquer dúvida é só responder por aqui! 🌸`;
+
+        fetch(`${botBase}/api/whatsapp/send`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ phone: created.clientPhone, message: clientMsg })
+        }).catch(() => {});
+
+        if (settings.phone) {
+          const proMsg =
+            `🔔 *Novo Agendamento no ${settings.appName || 'Éclat'}!*\n\n` +
+            `• *Cliente:* ${created.clientName}\n` +
+            `• *WhatsApp:* ${created.clientPhone}\n` +
+            `• *Serviço:* ${created.serviceName}\n` +
+            `• *Data:* ${dateFormatted} às ${created.time} ✨`;
+
+          fetch(`${botBase}/api/whatsapp/send`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ phone: settings.phone, message: proMsg })
+          }).catch(() => {});
+        }
+      }
+
       setTimeout(() => {
         window.open(whatsappUrl, '_blank');
       }, 700);

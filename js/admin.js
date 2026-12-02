@@ -331,6 +331,12 @@ class AdminPanel {
       regUrlInput.value = this.getCompanyRegisterLink();
     }
 
+    const botUrlInput = document.getElementById('master-bot-api-url');
+    if (botUrlInput && typeof this.storage.getBotApiUrl === 'function') {
+      botUrlInput.value = this.storage.getBotApiUrl();
+    }
+    this.checkWhatsAppBotStatus();
+
     const companies = this.storage.getCompanies();
     if (!container) return;
 
@@ -839,8 +845,9 @@ class AdminPanel {
       `👉 ${link}\n\n` +
       `Te espero com muito carinho para renovar suas unhas! 🥰🌸`;
 
-    // Tenta primeiro enviar direto pelo Robô Próprio do Site (sem você precisar clicar)
-    fetch('/api/whatsapp/send', {
+    const botBase = (typeof this.storage.getBotApiUrl === 'function') ? this.storage.getBotApiUrl() : '';
+    // Tenta primeiro enviar direto pelo Robô Oficial do Site (sem precisar clicar)
+    fetch(`${botBase}/api/whatsapp/send`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ phone: clientPhone, message: text })
@@ -848,9 +855,8 @@ class AdminPanel {
       if (res && res.success) {
         this.notifications.showToast(`🎉 Mensagem enviada 100% SOZINHA pelo robô para ${clientName}!`, 'success');
       } else {
-        // Se o robô não estiver pareado com QR Code, abre o WhatsApp direto como fallback
         window.open(`https://api.whatsapp.com/send?phone=55${clientPhone.replace(/\D/g, '')}&text=${encodeURIComponent(text)}`, '_blank');
-        this.notifications.showToast(`Lembrete preparado! Para enviar 100% sozinho, conecte o WhatsApp em Configurações.`, 'info');
+        this.notifications.showToast(`Lembrete preparado no WhatsApp para ${clientName}!`, 'info');
       }
     }).catch(() => {
       window.open(`https://api.whatsapp.com/send?phone=55${clientPhone.replace(/\D/g, '')}&text=${encodeURIComponent(text)}`, '_blank');
@@ -2332,27 +2338,84 @@ class AdminPanel {
   }
 
   checkWhatsAppBotStatus() {
-    const badges = [document.getElementById('wa-bot-badge'), document.getElementById('maint-wa-bot-badge')].filter(Boolean);
-    const qrImgs = [document.getElementById('wa-bot-qr-img'), document.getElementById('maint-wa-bot-qr-img')].filter(Boolean);
-    const loadings = [document.getElementById('wa-bot-qr-loading'), document.getElementById('maint-wa-bot-qr-loading')].filter(Boolean);
-    const connectedMsgs = [document.getElementById('wa-bot-connected-msg'), document.getElementById('maint-wa-bot-connected')].filter(Boolean);
-    const phoneDisplays = [document.getElementById('wa-bot-phone-display'), document.getElementById('maint-wa-bot-phone-text')].filter(Boolean);
+    const badges = [
+      document.getElementById('wa-bot-badge'),
+      document.getElementById('maint-wa-bot-badge'),
+      document.getElementById('master-wa-bot-badge')
+    ].filter(Boolean);
+    const qrImgs = [
+      document.getElementById('wa-bot-qr-img'),
+      document.getElementById('maint-wa-bot-qr-img'),
+      document.getElementById('master-wa-bot-qr-img')
+    ].filter(Boolean);
+    const loadings = [
+      document.getElementById('wa-bot-qr-loading'),
+      document.getElementById('maint-wa-bot-qr-loading'),
+      document.getElementById('master-wa-bot-qr-loading')
+    ].filter(Boolean);
+    const connectedMsgs = [
+      document.getElementById('wa-bot-connected-msg'),
+      document.getElementById('maint-wa-bot-connected'),
+      document.getElementById('master-wa-bot-connected')
+    ].filter(Boolean);
+    const phoneDisplays = [
+      document.getElementById('wa-bot-phone-display'),
+      document.getElementById('maint-wa-bot-phone-text'),
+      document.getElementById('master-wa-bot-phone-text')
+    ].filter(Boolean);
 
     if (badges.length === 0 && qrImgs.length === 0) return;
 
-    fetch('/api/whatsapp/status')
+    const botBase = (typeof this.storage.getBotApiUrl === 'function') ? this.storage.getBotApiUrl() : '';
+    const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+
+    // Para profissionais parceiras (que não são Super Admin), não exige QR Code no celular delas
+    if (this.authRole !== 'SUPER_ADMIN') {
+      const qrContainers = [
+        document.getElementById('wa-bot-qr-container'),
+        document.getElementById('maint-wa-bot-qr-box')
+      ].filter(Boolean);
+      const comp = this.storage.getActiveCompany();
+      const phoneTxt = comp && comp.phone ? comp.phone : 'seu número cadastrado';
+
+      qrContainers.forEach(box => {
+        box.innerHTML = `
+          <div style="text-align: center; padding: 0.75rem 0.5rem;">
+            <span style="font-size: 2rem;">🛡️</span>
+            <h4 style="color: #15803D; font-weight: 700; margin: 0.35rem 0;">Robô Oficial do Éclat (Sem Risco para seu Celular!)</h4>
+            <p class="text-xs text-muted" style="margin: 0 auto; max-width: 460px; line-height: 1.5;">
+              Você <strong>não precisa ler QR Code</strong> nem conectar seu aparelho. Basta manter seu WhatsApp (<strong>${phoneTxt}</strong>) salvo nas configurações que o robô oficial do Éclat envia as confirmações e avisos automaticamente!
+            </p>
+          </div>
+        `;
+      });
+    }
+
+    if (!botBase && !isLocal) {
+      badges.forEach(b => {
+        b.className = 'badge badge-warning';
+        b.textContent = '🟡 Servidor do Robô não configurado';
+      });
+      loadings.forEach(l => {
+        l.style.display = 'block';
+        l.textContent = 'Cole o link do servidor Render acima e clique em "Salvar & Conectar" para gerar o QR Code.';
+      });
+      return;
+    }
+
+    fetch(`${botBase}/api/whatsapp/status`)
       .then(res => res.json())
       .then(data => {
         if (data.status === 'CONNECTED') {
           badges.forEach(b => {
             b.className = 'badge badge-success';
-            b.textContent = '🟢 Conectado';
+            b.textContent = '🟢 Robô Oficial Conectado';
           });
           loadings.forEach(l => l.style.display = 'none');
           qrImgs.forEach(img => img.style.display = 'none');
           connectedMsgs.forEach(m => m.style.display = 'block');
           phoneDisplays.forEach(p => {
-            p.textContent = `Robô ativo e pareado com: ${data.phone || 'WhatsApp'}`;
+            p.textContent = `Robô ativo e pareado com: ${data.phone || 'WhatsApp Oficial Éclat'}`;
           });
         } else if (data.status === 'SCAN_QR' && data.qrCode) {
           badges.forEach(b => {
@@ -2367,19 +2430,26 @@ class AdminPanel {
           });
         } else {
           badges.forEach(b => {
-            b.className = 'badge badge-danger';
-            b.textContent = '🔴 Inicializando Robô...';
+            b.className = 'badge badge-warning';
+            b.textContent = '⏳ Inicializando Robô...';
           });
           loadings.forEach(l => {
             l.style.display = 'block';
-            l.textContent = '⏳ Inicializando conexão com o WhatsApp...';
+            l.textContent = '⏳ Conectando ao servidor do robô (pode levar alguns segundos se estava em repouso)...';
           });
           qrImgs.forEach(img => img.style.display = 'none');
           connectedMsgs.forEach(m => m.style.display = 'none');
         }
       })
-      .catch(err => {
-        // Silencioso se offline
+      .catch(() => {
+        badges.forEach(b => {
+          b.className = 'badge badge-warning';
+          b.textContent = '⏳ Aguardando Servidor';
+        });
+        loadings.forEach(l => {
+          l.style.display = 'block';
+          l.textContent = 'Servidor do robô ainda iniciando ou offline. Aguarde 15s e clique em "Atualizar Status".';
+        });
       });
   }
 
