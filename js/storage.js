@@ -892,9 +892,9 @@ class AppStorage {
     const slug = (comp && (comp.slug || comp.id)) ? (comp.slug || comp.id) : 'eclat';
 
     let base = window.location.origin + window.location.pathname;
-    let url = `${base}?empresa=${slug}`;
+    let url = `${base}?c=${slug}`;
     if (module) {
-      url += `&modulo=${module}`;
+      url += `&m=${module}`;
     }
     return url;
   }
@@ -1082,14 +1082,18 @@ class AppStorage {
         const localCompanies = this.getCompanies();
         const mergedMap = new Map();
 
-        // Se buscamos todas as empresas, a nuvem é a fonte oficial
+        // Se buscamos todas as empresas, a nuvem é a fonte oficial, preservando cadastros locais recém-criados
         if (!targetSlug) {
           cloudCompanies.forEach(c => mergedMap.set(c.id, c));
-          // Mantém emp-eclat caso ainda não exista na nuvem
-          const localEclat = localCompanies.find(c => c.id === 'emp-eclat' || c.slug === 'eclat');
-          if (localEclat && !mergedMap.has(localEclat.id)) {
-            mergedMap.set(localEclat.id, localEclat);
-          }
+          const nowMs = Date.now();
+          localCompanies.forEach(lc => {
+            if (!mergedMap.has(lc.id)) {
+              const createdMs = lc.createdAt ? new Date(lc.createdAt).getTime() : 0;
+              if (lc.id === 'emp-eclat' || lc.slug === 'eclat' || (createdMs && (nowMs - createdMs) < 60000)) {
+                mergedMap.set(lc.id, lc);
+              }
+            }
+          });
         } else {
           // Busca pontual por slug: mescla mantendo as locais e atualizando a encontrada
           localCompanies.forEach(c => mergedMap.set(c.id, c));
@@ -1100,6 +1104,20 @@ class AppStorage {
         this._suppressCloudPush = true;
         this.save(STORAGE_KEYS.COMPANIES, mergedList);
         this._suppressCloudPush = false;
+
+        // Corrige automaticamente links antigos com tracinhos (ex: ----347) para o nome limpo da empresa
+        mergedList.forEach(c => {
+          if (c && (!c.slug || c.slug.startsWith('-') || c.slug.includes('--'))) {
+            const fixedSlug = this.makeCleanSlug(c.name, c.ownerName, c.id);
+            if (fixedSlug && fixedSlug !== c.slug) {
+              c.slug = fixedSlug;
+              this._suppressCloudPush = true;
+              this.save(STORAGE_KEYS.COMPANIES, mergedList);
+              this._suppressCloudPush = false;
+              this.upsertCompanyToCloud(c).catch(() => {});
+            }
+          }
+        });
       } else if (!targetSlug) {
         // Primeira inicialização do banco vazio: envia a empresa base Éclat
         const localEclat = this.getCompanyById('emp-eclat');
@@ -1142,8 +1160,8 @@ class AppStorage {
 
   getBotApiUrl() {
     const eclat = this.getCompanyById('emp-eclat') || this.getCompanies().find(c => c.slug === 'eclat');
-    const url = (eclat && eclat.botApiUrl) ? String(eclat.botApiUrl).trim() : '';
-    return url.replace(/\/+$/, '');
+    const url = (eclat && eclat.botApiUrl) ? String(eclat.botApiUrl).trim() : 'https://eclat-agendamentos.onrender.com';
+    return (url || 'https://eclat-agendamentos.onrender.com').replace(/\/+$/, '');
   }
 
   setBotApiUrl(url) {
@@ -1259,14 +1277,32 @@ class AppStorage {
    * Cadastra uma nova empresa na plataforma.
    * A dona da empresa definirá seu nome, seus dados, seus preços e terá seu próprio controle.
    */
+  makeCleanSlug(name, ownerName = '', excludeId = null) {
+    const companies = this.getCompanies();
+    const toSlug = (txt) => (txt || '')
+      .normalize('NFKD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, '')
+      .slice(0, 24);
+
+    let slugBase = toSlug(name);
+    if (!slugBase) slugBase = toSlug(ownerName);
+    if (!slugBase) slugBase = 'espaco';
+
+    let slug = slugBase;
+    let counter = 2;
+    while (companies.some(c => c.id !== excludeId && (c.slug || '').toLowerCase() === slug)) {
+      slug = `${slugBase}${counter}`;
+      counter++;
+    }
+    return slug;
+  }
+
   createCompany(companyData) {
     const companies = this.getCompanies();
     const newId = 'emp-' + Date.now();
-    const slugBase = (companyData.name || 'empresa')
-      .toLowerCase()
-      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-      .replace(/[^a-z0-9]/g, '-');
-    const slug = slugBase + '-' + Math.floor(100 + Math.random() * 900);
+    const slug = this.makeCleanSlug(companyData.name, companyData.ownerName, newId);
 
     const newCompany = {
       id: newId,
@@ -1386,7 +1422,7 @@ class AppStorage {
       lunchEnd: comp.lunchEnd || '13:30',
       slotStep: comp.slotStep || 30,
       signalPercent: comp.signalPercent || 50,
-      appUrl: `${window.location.origin}${window.location.pathname}?empresa=${comp.slug || comp.id}`
+      appUrl: `${window.location.origin}${window.location.pathname}?c=${comp.slug || comp.id}`
     };
   }
 
@@ -1410,6 +1446,12 @@ class AppStorage {
       lunchStart: newSettings.lunchStart !== undefined ? newSettings.lunchStart : comp.lunchStart,
       lunchEnd: newSettings.lunchEnd !== undefined ? newSettings.lunchEnd : comp.lunchEnd
     };
+
+    // Se o link atual estiver quebrado com tracinhos (ex: ----347), corrige automaticamente para o nome da empresa
+    if (!comp.slug || comp.slug.startsWith('-') || comp.slug.includes('--')) {
+      updates.slug = this.makeCleanSlug(updates.name, updates.ownerName, comp.id);
+    }
+
     return this.updateCompany(comp.id, updates);
   }
 

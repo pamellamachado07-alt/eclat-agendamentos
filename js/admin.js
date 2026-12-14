@@ -262,22 +262,32 @@ class AdminPanel {
     const masterNavBtn = document.getElementById('nav-item-master-companies');
     const comp = this.storage.getActiveCompany();
 
-    const isMasterOrEclat = this.authRole === 'SUPER_ADMIN' || comp.id === 'emp-eclat' || comp.slug === 'eclat';
+    const isSuperAdmin = this.authRole === 'SUPER_ADMIN';
 
-    if (isMasterOrEclat) {
+    if (isSuperAdmin) {
       if (avatar) avatar.textContent = '👑';
-      if (nameEl) nameEl.textContent = comp.ownerName || 'Pamela Machado';
-      if (roleEl) roleEl.innerHTML = '<span class="badge badge-gold">Administradora • Éclat</span>';
+      if (nameEl) nameEl.textContent = 'Pamela Machado';
+      const viewingOther = comp && comp.id !== 'emp-eclat' && comp.slug !== 'eclat';
+      if (roleEl) {
+        roleEl.innerHTML = viewingOther
+          ? `<span class="badge badge-gold">Super Admin • Vendo: ${comp.name}</span>`
+          : '<span class="badge badge-gold">Administradora • Éclat</span>';
+      }
       if (masterNavBtn) masterNavBtn.style.display = 'flex';
     } else {
       if (avatar) avatar.textContent = '💅';
-      if (nameEl) nameEl.textContent = comp.ownerName || comp.name;
-      if (roleEl) roleEl.textContent = `${comp.name}`;
+      if (nameEl) nameEl.textContent = (comp && (comp.ownerName || comp.name)) || 'Profissional';
+      if (roleEl) roleEl.textContent = (comp && comp.name) || 'Espaço Parceiro';
       if (masterNavBtn) masterNavBtn.style.display = 'none';
     }
   }
 
   switchTab(tabName) {
+    // Bloqueio rígido: profissionais parceiras NUNCA podem acessar a aba Master
+    if (tabName === 'master-companies' && this.authRole !== 'SUPER_ADMIN') {
+      tabName = 'dashboard';
+    }
+
     this.currentTab = tabName;
     try { localStorage.setItem('eclat_last_admin_tab', tabName); } catch (e) {}
 
@@ -551,7 +561,7 @@ class AdminPanel {
   }
 
   openShareCompanyLink(slugOrId) {
-    const url = `${window.location.origin}${window.location.pathname}?empresa=${slugOrId}`;
+    const url = `${window.location.origin}${window.location.pathname}?c=${slugOrId}`;
     if (navigator.clipboard) {
       navigator.clipboard.writeText(url).then(() => {
         this.notifications.showToast(`Link exclusivo da empresa copiado: ${url}`, 'success');
@@ -605,7 +615,7 @@ class AdminPanel {
     if (modal) modal.classList.remove('active');
   }
 
-  submitRegisterCompany() {
+  async submitRegisterCompany() {
     const name = document.getElementById('reg-company-name').value.trim();
     const ownerName = document.getElementById('reg-owner-name').value.trim();
     const phone = document.getElementById('reg-phone').value.replace(/\D/g, '');
@@ -629,6 +639,10 @@ class AdminPanel {
       adminPin: pin
     });
 
+    if (typeof this.storage.upsertCompanyToCloud === 'function') {
+      await this.storage.upsertCompanyToCloud(created);
+    }
+
     this.notifications.showToast(`Empresa "${created.name}" cadastrada com sucesso!`, 'success');
     this.closeRegisterCompanyModal();
 
@@ -636,7 +650,7 @@ class AdminPanel {
     if (this.authRole === 'SUPER_ADMIN') {
       this.renderMasterCompaniesTab();
     } else {
-      // Define como a empresa ativa e já entra no painel dela
+      // Define como a empresa ativa e já entra logada no painel dela
       this.storage.setActiveCompanyId(created.id);
       this.isAuthenticated = true;
       this.authRole = 'COMPANY_ADMIN';
@@ -644,6 +658,7 @@ class AdminPanel {
         localStorage.setItem('eclat_admin_logged_in', 'true');
         localStorage.setItem('eclat_admin_role', 'COMPANY_ADMIN');
         localStorage.setItem('eclat_last_view', 'view-admin');
+        localStorage.setItem('eclat_last_admin_tab', 'dashboard');
       } catch (e) {}
       if (window.clientApp) {
         window.clientApp.renderHeader();
@@ -653,7 +668,7 @@ class AdminPanel {
     }
   }
 
-  submitInlineRegisterCompany(event) {
+  async submitInlineRegisterCompany(event) {
     if (event) event.preventDefault();
     const nameEl = document.getElementById('inline-reg-name');
     const ownerEl = document.getElementById('inline-reg-owner');
@@ -680,7 +695,11 @@ class AdminPanel {
       adminPin: pin || '1234'
     });
 
-    this.notifications.showToast(`Parabéns, ${ownerName}! O espaço "${created.name}" foi cadastrado com sucesso! 🎉`, 'success');
+    if (typeof this.storage.upsertCompanyToCloud === 'function') {
+      await this.storage.upsertCompanyToCloud(created);
+    }
+
+    this.notifications.showToast(`Parabéns, ${ownerName}! O espaço "${created.name}" foi cadastrado e você já entrou no seu painel! 🎉`, 'success');
 
     if (this.authRole === 'SUPER_ADMIN') {
       this.renderMasterCompaniesTab();
@@ -692,6 +711,7 @@ class AdminPanel {
         localStorage.setItem('eclat_admin_logged_in', 'true');
         localStorage.setItem('eclat_admin_role', 'COMPANY_ADMIN');
         localStorage.setItem('eclat_last_view', 'view-admin');
+        localStorage.setItem('eclat_last_admin_tab', 'dashboard');
       } catch (e) {}
       if (window.clientApp) {
         window.clientApp.renderHeader();
@@ -2379,6 +2399,9 @@ class AdminPanel {
       const phoneTxt = comp && comp.phone ? comp.phone : 'seu número cadastrado';
 
       qrContainers.forEach(box => {
+        if (box.previousElementSibling && box.previousElementSibling.tagName === 'P') {
+          box.previousElementSibling.innerHTML = 'Seu espaço já utiliza o <strong>Robô Oficial do Éclat</strong> para confirmações e lembretes automáticos.';
+        }
         box.innerHTML = `
           <div style="text-align: center; padding: 0.75rem 0.5rem;">
             <span style="font-size: 2rem;">🛡️</span>
