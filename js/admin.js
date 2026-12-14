@@ -629,6 +629,12 @@ class AdminPanel {
       return;
     }
 
+    const modalChecked = Array.from(document.querySelectorAll('input[name="reg-modules"]:checked')).map(el => el.value);
+    if (document.querySelectorAll('input[name="reg-modules"]').length > 0 && modalChecked.length === 0) {
+      this.notifications.showToast('Selecione pelo menos 1 área/módulo que você atende (Unhas, Cílios ou Sobrancelhas).', 'warning');
+      return;
+    }
+
     const created = this.storage.createCompany({
       name,
       ownerName,
@@ -636,7 +642,8 @@ class AdminPanel {
       email,
       tagline,
       pixKey,
-      adminPin: pin
+      adminPin: pin,
+      enabledModules: modalChecked.length > 0 ? modalChecked : ['nails', 'cilios', 'sobrancelhas']
     });
 
     if (typeof this.storage.upsertCompanyToCloud === 'function') {
@@ -687,12 +694,19 @@ class AdminPanel {
       return;
     }
 
+    const inlineChecked = Array.from(document.querySelectorAll('input[name="inline-reg-modules"]:checked')).map(el => el.value);
+    if (document.querySelectorAll('input[name="inline-reg-modules"]').length > 0 && inlineChecked.length === 0) {
+      this.notifications.showToast('Selecione pelo menos 1 área/módulo que você atende (Unhas, Cílios ou Sobrancelhas).', 'warning');
+      return;
+    }
+
     const created = this.storage.createCompany({
       name,
       ownerName,
       phone,
       pixKey,
-      adminPin: pin || '1234'
+      adminPin: pin || '1234',
+      enabledModules: inlineChecked.length > 0 ? inlineChecked : ['nails', 'cilios', 'sobrancelhas']
     });
 
     if (typeof this.storage.upsertCompanyToCloud === 'function') {
@@ -1251,18 +1265,42 @@ class AdminPanel {
         return isNaN(p) || p <= 0;
       });
 
+      const allModules = this.storage.getModulesList(false) || [];
+      const enabledIds = this.storage.getEnabledModules(comp);
+
+      const moduleSelectorCard = `
+        <div class="admin-card mb-3" style="background: #FFFDF9; border: 1px solid var(--gold-border); border-radius: 10px; padding: 1rem;">
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem;">
+            <div>
+              <strong style="color: var(--gold-dark); font-size: 0.95rem;">🎛️ Áreas / Módulos Ativos no Seu App</strong>
+              <p class="text-xs text-muted" style="margin: 0.2rem 0 0 0;">Marque só as áreas que você atende. O que desmarcar não aparece para suas clientes:</p>
+            </div>
+            <div style="display: flex; flex-wrap: wrap; gap: 0.55rem;">
+              ${allModules.map(m => {
+                const isChecked = enabledIds.includes(m.id);
+                return `
+                  <label style="display: inline-flex; align-items: center; gap: 0.4rem; background: ${isChecked ? '#FEF3C7' : '#FFFFFF'}; border: 1px solid ${isChecked ? 'var(--gold-primary)' : 'var(--border-subtle)'}; padding: 0.4rem 0.75rem; border-radius: 8px; cursor: pointer; font-size: 0.85rem; font-weight: 600;">
+                    <input type="checkbox" ${isChecked ? 'checked' : ''} onchange="window.adminPanel.onToggleCompanyModule('${m.id}', this)">
+                    ${m.icon} ${m.name}
+                  </label>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        </div>
+      `;
+
       const alertBanner = hasUnpriced ? `
         <div class="alert-box mb-3 p-3" style="background: #FFFBEB; border-left: 4px solid var(--gold-primary); border-radius: var(--radius-sm);">
           <strong style="color: #92400E;">💡 Seus Procedimentos Organizados por Módulos:</strong>
           <p class="text-xs mt-1" style="color: #78350F; line-height: 1.45;">
-            Seus serviços estão organizados em 3 módulos separados: <strong>💅 Nails (Unhas)</strong>, <strong>👁️ Cílios (Lash)</strong> e <strong>✨ Sobrancelhas (Brows)</strong>.
-            Cada módulo tem seu <strong>link exclusivo</strong> para você compartilhar com as clientes de cada especialidade!
+            Cada módulo liberado tem seu <strong>link exclusivo</strong> para você compartilhar com as clientes!
             Clique em <strong>"✏️ Editar Preço/Dados"</strong> para definir seus valores.
           </p>
         </div>
       ` : '';
 
-      const modules = this.storage.getModulesList() || [];
+      const modules = this.storage.getModulesList(true) || [];
 
       const modulesHtml = modules.map(mod => {
         const modServices = services.filter(s => (s.module || 'nails') === mod.id);
@@ -1356,10 +1394,25 @@ class AdminPanel {
         `;
       }).join('');
 
-      container.innerHTML = alertBanner + modulesHtml;
+      container.innerHTML = moduleSelectorCard + alertBanner + modulesHtml;
     } catch (err) {
       console.error('Erro ao renderizar aba de serviços:', err);
       container.innerHTML = `<div class="p-3 text-danger">Erro ao carregar lista de procedimentos. Por favor, recarregue a página.</div>`;
+    }
+  }
+
+  onToggleCompanyModule(moduleId, checkboxEl) {
+    try {
+      const isEnabled = Boolean(checkboxEl && checkboxEl.checked);
+      this.storage.toggleCompanyModule(moduleId, isEnabled);
+      this.renderServicesTab();
+      if (window.clientApp && typeof window.clientApp.renderHomeCompanies === 'function') {
+        window.clientApp.renderHomeCompanies();
+      }
+      this.notifications.showToast(isEnabled ? 'Área ativada com sucesso no seu app! ✨' : 'Área ocultada do seu app com sucesso!', 'success');
+    } catch (err) {
+      if (checkboxEl) checkboxEl.checked = true;
+      this.notifications.showToast(err.message || 'Mantenha pelo menos 1 área ativa.', 'warning');
     }
   }
 

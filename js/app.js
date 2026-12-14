@@ -323,7 +323,7 @@ class ClientApp {
         // Renderiza serviços divididos por módulos no link direto
         const directServicesContainer = document.getElementById('home-direct-services-container');
         if (directServicesContainer) {
-          const modules = this.storage.getModulesList();
+          const modules = this.storage.getModulesList(true);
           const services = this.storage.getServices(true);
           const urlModule = this.storage.getUrlModule();
 

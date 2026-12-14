@@ -879,17 +879,67 @@ class AppStorage {
     return urlParams.get('modulo') || urlParams.get('m') || null;
   }
 
-  getModulesList() {
-    return [
+  getEnabledModules(company = null) {
+    const comp = company || this.getActiveCompany();
+    if (comp && Array.isArray(comp.enabledModules) && comp.enabledModules.length > 0) {
+      return comp.enabledModules;
+    }
+    return ['nails', 'cilios', 'sobrancelhas'];
+  }
+
+  getModulesList(onlyEnabled = false) {
+    const all = [
       { id: 'nails', name: 'Nails (Unhas)', icon: '💅', desc: 'Alongamentos, Banho de Gel, Esmaltação & Manutenções' },
       { id: 'cilios', name: 'Cílios (Lash)', icon: '👁️', desc: 'Extensão Fio a Fio, Volume Russo, Híbrido & Lash Lifting' },
       { id: 'sobrancelhas', name: 'Sobrancelhas (Brows)', icon: '✨', desc: 'Design, Henna, Brow Lamination & Micropigmentação' }
     ];
+    if (!onlyEnabled) return all;
+    const enabled = this.getEnabledModules();
+    return all.filter(m => enabled.includes(m.id));
+  }
+
+  toggleCompanyModule(moduleId, isEnabled) {
+    const companies = this.getCompanies();
+    const activeId = this.getActiveCompanyId();
+    const comp = companies.find(c => c.id === activeId);
+    if (!comp) return null;
+
+    let enabled = Array.isArray(comp.enabledModules) && comp.enabledModules.length > 0
+      ? [...comp.enabledModules]
+      : ['nails', 'cilios', 'sobrancelhas'];
+
+    if (isEnabled) {
+      if (!enabled.includes(moduleId)) enabled.push(moduleId);
+      // Se ainda não tiver serviços desse módulo, adiciona os modelos
+      if (!Array.isArray(comp.services)) comp.services = [];
+      const hasAny = comp.services.some(s => (s.module || 'nails') === moduleId);
+      if (!hasAny) {
+        const templates = TEMPLATE_SERVICES.filter(s => (s.module || 'nails') === moduleId);
+        comp.services.push(...JSON.parse(JSON.stringify(templates)));
+      }
+    } else {
+      if (enabled.length <= 1) {
+        throw new Error('Mantenha pelo menos 1 módulo ativo para suas clientes poderem agendar.');
+      }
+      enabled = enabled.filter(m => m !== moduleId);
+    }
+
+    comp.enabledModules = enabled;
+    this.save(STORAGE_KEYS.COMPANIES, companies, { companyId: comp.id });
+    return enabled;
   }
 
   getCompanyShareLink(companyId = null, module = null) {
     const comp = companyId ? this.getCompanyById(companyId) : this.getActiveCompany();
-    const slug = (comp && (comp.slug || comp.id)) ? (comp.slug || comp.id) : 'eclat';
+    let slug = (comp && (comp.slug || comp.id)) ? (comp.slug || comp.id) : 'eclat';
+
+    if (comp && (!comp.slug || comp.slug.startsWith('-') || comp.slug.includes('--'))) {
+      const fixed = this.makeCleanSlug(comp.name, comp.ownerName, comp.id);
+      if (fixed && fixed !== comp.slug) {
+        slug = fixed;
+        this.updateCompany(comp.id, { slug: fixed });
+      }
+    }
 
     let base = window.location.origin + window.location.pathname;
     let url = `${base}?c=${slug}`;
@@ -1336,8 +1386,20 @@ class AppStorage {
       dueDate: companyData.dueDate || getSampleDate(15),
       paymentStatus: 'PENDING', // 'PAID' | 'PENDING' | 'OVERDUE' | 'EXEMPT'
 
-      // Inicializa com templates de serviços personalizáveis (Nails, Cílios, Sobrancelhas)
-      services: JSON.parse(JSON.stringify(TEMPLATE_SERVICES)),
+      // Módulos liberados pela profissional (Nails, Cílios, Sobrancelhas)
+      enabledModules: (Array.isArray(companyData.enabledModules) && companyData.enabledModules.length > 0)
+        ? companyData.enabledModules
+        : ['nails', 'cilios', 'sobrancelhas'],
+
+      // Inicializa com templates de serviços apenas dos módulos escolhidos
+      services: JSON.parse(JSON.stringify(
+        TEMPLATE_SERVICES.filter(s => {
+          const allowed = (Array.isArray(companyData.enabledModules) && companyData.enabledModules.length > 0)
+            ? companyData.enabledModules
+            : ['nails', 'cilios', 'sobrancelhas'];
+          return allowed.includes(s.module || 'nails');
+        })
+      )),
       appointments: [],
       clients: [],
       promotions: [],
@@ -1422,7 +1484,7 @@ class AppStorage {
       lunchEnd: comp.lunchEnd || '13:30',
       slotStep: comp.slotStep || 30,
       signalPercent: comp.signalPercent || 50,
-      appUrl: `${window.location.origin}${window.location.pathname}?c=${comp.slug || comp.id}`
+      appUrl: this.getCompanyShareLink(comp.id)
     };
   }
 
@@ -1458,15 +1520,18 @@ class AppStorage {
   // --- SERVIÇOS & PREÇOS DA EMPRESA ATIVA ---
   getServices(onlyActive = false) {
     const comp = this.getActiveCompany();
+    const enabledMods = this.getEnabledModules(comp);
     let services = (comp && Array.isArray(comp.services)) ? comp.services : [];
     if (services.length === 0) {
-      services = JSON.parse(JSON.stringify(TEMPLATE_SERVICES));
+      services = JSON.parse(JSON.stringify(TEMPLATE_SERVICES.filter(s => enabledMods.includes(s.module || 'nails'))));
       if (comp) {
         comp.services = services;
         this.save(STORAGE_KEYS.COMPANIES, this.getCompanies());
       }
     }
-    return onlyActive ? services.filter(s => s.active) : services;
+    return onlyActive
+      ? services.filter(s => s.active && enabledMods.includes(s.module || 'nails'))
+      : services;
   }
 
   getServiceById(id) {
